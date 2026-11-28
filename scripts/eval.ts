@@ -24,6 +24,7 @@ import { parseArgs } from "node:util";
 import { SECRET_ENV } from "./lib/keys.ts";
 import { INSTRUCTIONS } from "./lib/agents.ts";
 import { AGENT_ENV, ALLOWED, DENIED } from "./lib/permissions.ts";
+import { claudeCommand } from "./lib/claude.ts";
 import { field, folderSlug, readIf, section } from "./lib/queue.ts";
 import { briefFor, readSettings, type Ratio } from "./lib/settings.ts";
 
@@ -208,7 +209,7 @@ function runClaude(tree: string, prompt: string, options: { deny: string[]; time
     "--strict-mcp-config",
     ...(options.resume ? ["--resume", options.resume] : []),
   ];
-  const [bin, ...before] = (process.env.NYKMA_CLAUDE ?? settings.claude.bin).split(" ");
+  const { bin, args: before } = claudeCommand(process.env.NYKMA_CLAUDE ?? settings.claude.bin);
   const env: NodeJS.ProcessEnv = { ...process.env, ...AGENT_ENV };
   for (const name of SECRET_ENV) delete env[name];
   delete env.NYKMA_DESK_URL;

@@ -9,7 +9,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { delimiter, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "../..");
@@ -56,10 +56,29 @@ let bin = "claude";
 try {
   bin = JSON.parse(readFileSync(join(ROOT, "settings.json"), "utf8")).claude?.bin ?? bin;
 } catch {}
-const version = quiet(bin, ["--version"]);
+// Started the way the desk starts it (claudeCommand in scripts/lib/claude.ts): on Windows an npm install leaves only a
+// claude.cmd on the PATH, which Node can't spawn, so it's read for the package's own entry.
+const claude = (() => {
+  if (os !== "windows" || /\.exe$/i.test(bin)) return [bin];
+  const named = /[\\/]/.test(bin);
+  const dirs = named ? [dirname(bin)] : (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const stem = join(dir, (named ? bin.slice(dirname(bin).length + 1) : bin).replace(/\.(cmd|bat)$/i, ""));
+    if (existsSync(`${stem}.exe`)) return [`${stem}.exe`];
+    if (!existsSync(`${stem}.cmd`)) continue;
+    const pkg = join(dir, "node_modules", "@anthropic-ai", "claude-code");
+    try {
+      const { bin: entries } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+      const entry = join(pkg, typeof entries === "string" ? entries : entries.claude);
+      if (existsSync(entry)) return extname(entry).toLowerCase() === ".exe" ? [entry] : [process.execPath, entry];
+    } catch {}
+  }
+  return [bin];
+})();
+const version = quiet(claude[0], [...claude.slice(1), "--version"]);
 let account = {};
 try {
-  account = JSON.parse(quiet(bin, ["auth", "status", "--json"]).out);
+  account = JSON.parse(quiet(claude[0], [...claude.slice(1), "auth", "status", "--json"]).out);
 } catch {}
 report(
   "Claude Code",

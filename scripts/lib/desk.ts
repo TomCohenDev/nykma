@@ -96,6 +96,7 @@ import { briefFor, readSettings, saveSettings, VOICE_ID, type Ratio } from "./se
 import { money, stateOf, totalToMake } from "./gen.ts";
 import { approve, budgets, jobOf, jobsOf, NeedsApproval, reviewsOf, reviewStill, spent, startShot, startVideos, stillsWaiting, WaitingOnStills } from "./gen-run.ts";
 import { codexAccount, findCodex } from "./codex.ts";
+import { claudeCommand } from "./claude.ts";
 import { localStatus, startComfy, stopComfy, type LocalStatus } from "./local.ts";
 import { NotConnected, search as searchStock, take as takeStock, testStockKey } from "./stock-run.ts";
 import { isRatio, isSource, type Kind } from "./stock.ts";
@@ -445,9 +446,9 @@ export type Status = {
   ffmpeg: { ok: boolean; detail: string };
 };
 
-const exec = (command: string, args: string[], timeout = 20_000) =>
+const exec = (command: string | string[], args: string[], timeout = 20_000) =>
   new Promise<{ ok: boolean; out: string }>((done) => {
-    const [bin, ...before] = command.split(" ");
+    const [bin, ...before] = Array.isArray(command) ? command : command.split(" ");
     execFile(bin, [...before, ...args], { cwd: ROOT, timeout }, (error, stdout, stderr) => done({ ok: !error, out: `${stdout}`.trim() || `${stderr}`.trim() || String(error?.message ?? "") }));
   });
 
@@ -457,14 +458,15 @@ let checked: { at: number; status: Status } | undefined;
 async function status(fresh: boolean): Promise<Status> {
   if (!fresh && checked && Date.now() - checked.at < 60_000) return checked.status;
   const bin = process.env.NYKMA_CLAUDE ?? readSettings().claude.bin;
+  const command = claudeCommand(bin);
   const venv = existsSync(PYTHON);
   const noVenv = { ok: false, detail: "No .venv yet. Run: bun run setup --extras" };
   // eleven.py reads only the key's line, and this prints only whether there is one.
   const hasKey = "import os, sys; sys.path.insert(0, 'py'); import eleven; print('yes' if eleven.dotenv('ELEVENLABS_API_KEY') or os.environ.get('ELEVENLABS_API_KEY') else 'no')";
   const codexBin = findCodex(readSettings().codex.bin);
   const [version, auth, key, whisper, ytdlp, opencv, ffmpeg, codex, local] = await Promise.all([
-    exec(bin, ["--version"]),
-    exec(bin, ["auth", "status", "--json"]),
+    exec([command.bin, ...command.args], ["--version"]),
+    exec([command.bin, ...command.args], ["auth", "status", "--json"]),
     venv ? exec(PYTHON, ["-c", hasKey]) : undefined,
     venv ? exec(PYTHON, ["-c", "import faster_whisper; print(faster_whisper.__version__)"]) : undefined,
     venv ? exec(PYTHON, ["-m", "yt_dlp", "--version"]) : undefined,
@@ -701,7 +703,7 @@ function start(ask: Ask) {
     "--strict-mcp-config",
     ...(session ? ["--resume", session] : []),
   ];
-  const [bin, ...before] = (process.env.NYKMA_CLAUDE ?? settings.claude.bin).split(" ");
+  const { bin, args: before } = claudeCommand(process.env.NYKMA_CLAUDE ?? settings.claude.bin);
   // The run gets the desk's address for bun run gen, and none of the paid services' keys.
   const env: NodeJS.ProcessEnv = { ...process.env, ...AGENT_ENV, NYKMA_DESK_URL: deskUrl, NYKMA_DESK_TOKEN: DESK_TOKEN };
   for (const name of SECRET_ENV) delete env[name];

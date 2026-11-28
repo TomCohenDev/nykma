@@ -4,6 +4,11 @@ Newest first. `spec.md` says how nykma works now. This file says what changed an
 
 ## 2026-11-28
 
+### Fixed: Claude Code installed through npm on Windows
+- **Why.** npm puts only a `claude.cmd` shim on the PATH, and Node won't start a `.cmd` without a shell. So with that install the desk showed Claude Code as missing, `bun run setup` said to install it, and agent runs, `review`, `claims` and `eval` couldn't start it. The Windows installer's `claude.exe` worked.
+- **What.** `claudeCommand` (`scripts/lib/claude.ts`) finds the shim's package and starts the package's own entry directly: its `claude.exe`, or its JavaScript through Node. No shell is involved, so the agent's arguments arrive unchanged. The desk's status check, agent runs, `askClaude` and `eval` use it, and `scripts/setup.mjs` has the same lookup.
+- **Tested** on Windows 11 with an npm install and no `claude.exe` on the PATH. The old way failed with ENOENT. The new way reported the version and the sign-in, and a `-p` run with `--allowedTools "Bash(git status:*),Read"` answered. `bun run setup` reported Claude Code signed in. The Mac desk still reports it connected.
+
 ### Changed: the public repo is the engine only, set up with one command (`bun run setup`)
 - **Why.** A fresh clone of the public repo, set up as the site says, rendered only 7 of its 18 example ads: the other 11 need sound, footage frames or Blender plates from `gen/`, which is gitignored, so they also fail on any machine that didn't make them. The clone was 764 MB, mostly those ads' media in its history. Setup was several commands, the optional Python line worked only on Windows, and two errors told a Mac to run `.venv/Scripts/python`. The user wants the public repo approachable, with no ads and no videos in it.
 - **What.**
