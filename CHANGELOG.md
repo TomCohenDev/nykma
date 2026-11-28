@@ -2,6 +2,18 @@
 
 Newest first. `spec.md` says how nykma works now. This file says what changed and why.
 
+## 2026-11-28
+
+### Changed: the public repo is the engine only, set up with one command (`bun run setup`)
+- **Why.** A fresh clone of the public repo, set up as the site says, rendered only 7 of its 18 example ads: the other 11 need sound, footage frames or Blender plates from `gen/`, which is gitignored, so they also fail on any machine that didn't make them. The clone was 764 MB, mostly those ads' media in its history. Setup was several commands, the optional Python line worked only on Windows, and two errors told a Mac to run `.venv/Scripts/python`. The user wants the public repo approachable, with no ads and no videos in it.
+- **What.**
+  - `publish.json` exports no ads and only the `_template` brand, and leaves out `site/` (it deploys from this repo), `docs/media/`, `design/` and the private brands' `scripts/audio/` files. The export is about 260 files and 4 MB.
+  - `export-public` stops when a video, or a sound outside `public/sfx/`, would go public.
+  - `bun run setup [--extras]` (`scripts/setup.mjs`, spec.md §11) installs the packages and Chromium, checks Node, ffmpeg and Claude Code, and says how to install what's missing. The README's Setup is three lines, and the desk's "No .venv yet" hints point to `bun run setup --extras`.
+  - The README's showcase and example ads are marked private. Its Python commands use `.venv/bin/python`, with the Windows path below.
+  - Three code comments and `.claude/guides/3d.md` no longer point at example ads the public repo doesn't have.
+- **Tested.** A scratch export: `bun run setup` passed, and said what to do with ffmpeg and Claude Code off the PATH, and with Node missing. `bun run typecheck` passed, the desk opened with no errors, and a 2-second test ad in `src/ads/local.ts` rendered 1:1 and 9:16 MP4s.
+
 ## 2026-11-25
 
 ### Added: talking heads, cut by nykma (`bun run take`, the Cut tab, the talking-head guides)

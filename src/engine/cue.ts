@@ -1,7 +1,7 @@
 /**
  * A sound cue. Everything is in frames of the ad, so sound and picture read from the same timing.
  *
- *   src     file under public/, e.g. "ads/smoke/blip.wav"
+ *   src     file under public/, e.g. "ads/launch/blip.wav"
  *   at      frame it starts on (default 0)
  *   volume  linear gain (default 1)
  *   fade    frames of fade-out, or [in, out]

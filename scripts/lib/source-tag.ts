@@ -2,7 +2,7 @@
  * Dev server only: tags every host JSX element in src/ads/ and src/parts/ with where it is in the source, so the desk
  * can click an element in a preview and edit its values (source.ts, spec.md §10.13).
  *
- *   <div data-nk="src/ads/smoke/Smoke.tsx:42:7">                  line and column of the tag's `<`, 1-based
+ *   <div data-nk="src/ads/launch/Launch.tsx:42:7">                line and column of the tag's `<`, 1-based
  *   <div data-nk="..." data-nk-knobs="title-x,fade">               the knobs (k, nudge, at) its attributes read
  *
  * Renders are built with `vite build`, which never runs this (`apply: "serve"`), so an MP4 has no tags. It never

@@ -141,7 +141,7 @@ export function writeSource(slug: string, key: string, entry: Source | StockSour
  * title still names it. `name` keeps the file it had before.
  */
 export async function download(slug: string, url: string, name?: string): Promise<string> {
-  if (!existsSync(PYTHON)) throw new Error("No .venv yet. Make it and run: pip install -r py/requirements.txt");
+  if (!existsSync(PYTHON)) throw new Error("No .venv yet. Run: bun run setup --extras");
   const dir = mkdtempSync(join(tmpdir(), "nykma-dl-"));
   try {
     const out = await run(PYTHON, ["-m", "yt_dlp", "--js-runtimes", "node", "--no-playlist", "--no-progress",

@@ -27,7 +27,7 @@ export type Timeline = {
 /** This ad's timeline, from gen/timeline.json. */
 export function useTimeline(): Timeline {
   const { timeline, slug } = useVideo();
-  if (!timeline) throw new Error(`No timeline for "${slug}". Run: .venv/Scripts/python py/mv.py build ${slug}`);
+  if (!timeline) throw new Error(`No timeline for "${slug}". Run py/mv.py build ${slug} with .venv's Python (.venv/bin/python, or .venv/Scripts/python on Windows)`);
   return timeline as Timeline;
 }
 

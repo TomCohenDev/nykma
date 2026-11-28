@@ -458,7 +458,7 @@ async function status(fresh: boolean): Promise<Status> {
   if (!fresh && checked && Date.now() - checked.at < 60_000) return checked.status;
   const bin = process.env.NYKMA_CLAUDE ?? readSettings().claude.bin;
   const venv = existsSync(PYTHON);
-  const noVenv = { ok: false, detail: "No .venv yet. Make it and run: pip install -r py/requirements.txt" };
+  const noVenv = { ok: false, detail: "No .venv yet. Run: bun run setup --extras" };
   // eleven.py reads only the key's line, and this prints only whether there is one.
   const hasKey = "import os, sys; sys.path.insert(0, 'py'); import eleven; print('yes' if eleven.dotenv('ELEVENLABS_API_KEY') or os.environ.get('ELEVENLABS_API_KEY') else 'no')";
   const codexBin = findCodex(readSettings().codex.bin);
@@ -490,9 +490,9 @@ async function status(fresh: boolean): Promise<Status> {
     openrouter: keyHint("openrouter").set ? { ok: true, detail: "Key in the desk's key store" } : { ok: false, detail: "Not connected. Add its key under Connections" },
     codex: { ...codex, path: codexBin, detail: codex.ok ? `Logged in${codex.email ? ` as ${codex.email}` : ""}${codex.plan ? ` (ChatGPT ${codex.plan})` : ""}` : codex.detail },
     local,
-    whisper: !whisper ? noVenv : whisper.ok ? { ok: true, detail: `faster-whisper ${whisper.out}, on this machine` } : { ok: false, detail: "Not installed. Run: pip install -r py/requirements.txt" },
-    ytdlp: !ytdlp ? noVenv : ytdlp.ok ? { ok: true, detail: `yt-dlp ${ytdlp.out}` } : { ok: false, detail: "Not installed. Run: pip install -r py/requirements.txt" },
-    opencv: !opencv ? noVenv : opencv.ok ? { ok: true, detail: `OpenCV ${opencv.out}, for screens in clips` } : { ok: false, detail: "Not installed. Run: pip install -r py/requirements.txt" },
+    whisper: !whisper ? noVenv : whisper.ok ? { ok: true, detail: `faster-whisper ${whisper.out}, on this machine` } : { ok: false, detail: "Not installed. Run: bun run setup --extras" },
+    ytdlp: !ytdlp ? noVenv : ytdlp.ok ? { ok: true, detail: `yt-dlp ${ytdlp.out}` } : { ok: false, detail: "Not installed. Run: bun run setup --extras" },
+    opencv: !opencv ? noVenv : opencv.ok ? { ok: true, detail: `OpenCV ${opencv.out}, for screens in clips` } : { ok: false, detail: "Not installed. Run: bun run setup --extras" },
     ffmpeg: ffmpeg.ok ? { ok: true, detail: ffmpeg.out.split("\n")[0].replace(/ Copyright.*/, "") } : { ok: false, detail: "Not on PATH. Every render needs it." },
   };
   checked = { at: Date.now(), status: next };

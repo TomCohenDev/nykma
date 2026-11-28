@@ -11,7 +11,7 @@ spec.json ──gen──▶ ElevenLabs SDK: music · stems · speech · forced 
 ## Setup
 
 ```bash
-py -3.13 -m venv .venv && .venv/Scripts/python -m pip install -r py/requirements.txt
+bun run setup --extras                       # makes .venv and installs py/requirements.txt
 npx -y @elevenlabs/cli@latest onboard init   # writes the key to .env.local (gitignored), or copy .env.example there and paste it in
 ```
 

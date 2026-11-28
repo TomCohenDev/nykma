@@ -72,6 +72,9 @@ const registry = readFileSync(join(ROOT, "src/registry.ts"), "utf8")
   .join("\n");
 
 const PRIVATE_LINE = "<!-" + "- private -->";
+// No video or sound goes public, whatever publish.json lists: only public/sfx/, which nykma's own scripts synthesize.
+const VIDEO = /\.(mp4|mov|webm|mkv|m4v|avi|gif)$/i;
+const SOUND = /\.(wav|mp3|ogg|m4a|flac|aac)$/i;
 const TEXT = /\.(md|ts|tsx|js|mjs|cjs|json|txt|py|yml|yaml|html|css|svg|toml|example)$|(^|\/)(LICENSE|\.gitignore)$/;
 const blocked = config.blocked.map((pattern) => new RegExp(pattern, "i"));
 const unlisted = [...allAds].filter((ad) => !ads.has(ad));
@@ -84,6 +87,7 @@ for (const file of kept) {
   const size = statSync(join(ROOT, file)).size;
   bytes += size;
   if (size > 50 * 1024 * 1024) problems.push(`${file}: ${(size / 1024 / 1024).toFixed(0)} MB, over GitHub's 50 MB warning`);
+  if (VIDEO.test(file) || (SOUND.test(file) && !file.startsWith("public/sfx/"))) problems.push(`${file}: the public repo carries no video or sound but the engine's own sfx`);
   if (!TEXT.test(file)) continue;
   const text = file === "src/registry.ts" ? registry : readFileSync(join(ROOT, file), "utf8");
   text.split("\n").forEach((line, index) => {

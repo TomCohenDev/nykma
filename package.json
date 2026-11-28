@@ -5,6 +5,7 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "dev": "vite --open /",
     "animatic": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/animatic.ts",
     "stills": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/stills.ts",

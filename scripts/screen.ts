@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { PYTHON } from "./lib/footage.ts";
 
 if (!existsSync(PYTHON)) {
-  console.error("No .venv yet. Make it and run: pip install -r py/requirements.txt");
+  console.error("No .venv yet. Run: bun run setup --extras");
   process.exit(1);
 }
 const { status } = spawnSync(PYTHON, ["py/screen.py", ...process.argv.slice(2)], { stdio: "inherit" });

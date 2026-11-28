@@ -12,9 +12,7 @@
 [![Local first](https://img.shields.io/badge/local-first-141414?style=flat-square)](#setup)
 [![Website](https://img.shields.io/badge/nobodyknowsmyapp.com-F4EFE6?style=flat-square)](https://nobodyknowsmyapp.com)
 
-<a href="docs/media/nykma-showcase.mp4"><img src="docs/media/nykma-showcase.gif" alt="nykma: real ads made by the agent, then the desk: every ratio, layers, adding text in the ad's own style, snapping, effects, the timeline and the agent" width="100%"></a>
 
-**[▶ Watch the 70-second tour](docs/media/nykma-showcase.mp4)** · every ad in it was pitched, built and rendered by nykma
 
 </div>
 
@@ -24,26 +22,6 @@ You describe the ad. nykma's agent reads your brand, comes up with an idea and p
 
 Nothing is published unless you post it, and no money is spent without your go-ahead. Ads can be in English or Hebrew, right to left included.
 
-## What it makes
-
-<table>
-<tr>
-<td><img src="docs/media/ad-whos-sarah.jpg" alt="whos-sarah: a parody testimonial ad" width="100%"></td>
-<td><img src="docs/media/ad-etzba-achat.jpg" alt="etzba-achat: a manga hero with twelve arms" width="100%"></td>
-<td><img src="docs/media/ad-mashal.jpg" alt="mashal: Hebrew handwriting, traced stroke by stroke" width="100%"></td>
-<td><img src="docs/media/ad-lo-maamin.jpg" alt="lo-maamin: a generated live-action shot" width="100%"></td>
-<td><img src="docs/media/ad-under-pressure.jpg" alt="under-pressure: a physics lesson drawn on the board" width="100%"></td>
-<td><img src="docs/media/ad-pag-tokef.jpg" alt="pag-tokef: a stat card and the real app" width="100%"></td>
-</tr>
-<tr align="center">
-<td><sub>parody testimonial</sub></td>
-<td><sub>manga, generated shots</sub></td>
-<td><sub>handwriting, traced</sub></td>
-<td><sub>live action, generated</sub></td>
-<td><sub>a lesson on the board</sub></td>
-<td><sub>the real app, live</sub></td>
-</tr>
-</table>
 
 ## Features
 
@@ -73,18 +51,23 @@ Nothing is published unless you post it, and no money is spent without your go-a
 
 ## Setup
 
-You need [bun](https://bun.sh), Node 22, ffmpeg on your PATH and [Claude Code](https://claude.com/claude-code).
+Install these first, if you don't have them:
+
+- [Node](https://nodejs.org) 22.6 or newer (the LTS is fine)
+- [bun](https://bun.sh)
+- [Claude Code](https://claude.com/claude-code), signed in. It runs the agents on your Claude plan.
+
+Then, in a terminal:
 
 ```bash
-bun install && bunx playwright install chromium
-bun run dev          # the desk, at http://localhost:5173/
+git clone https://github.com/TomCohenDev/nykma && cd nykma
+bun run setup        # installs the rest, checks everything, and says how to fix what's missing
+bun run dev          # opens the desk at http://localhost:5173/
 ```
 
-Optional, for ElevenLabs audio, Whisper word times, downloading the brand's own videos (yt-dlp), and Blender:
+`bun run setup` installs nykma's packages and the browser that renders frames, then checks ffmpeg and Claude Code. When something's missing it prints the one command that installs it on your system. Run it again any time: it skips what's there.
 
-```bash
-py -3.13 -m venv .venv && .venv/Scripts/python -m pip install -r py/requirements.txt
-```
+The extras (ElevenLabs voices and music, Whisper word times, downloading the brand's own videos with yt-dlp) need Python 3.10 or newer. `bun run setup --extras` sets them up in `.venv`. Nothing needs them until an ad does.
 
 The desk's **Settings** page connects paid services (an OpenRouter key for generated video and images, and ElevenLabs), keeping the keys outside the repo. It also sets the defaults for new ads: layouts, pitch first, the ElevenLabs voice (or automatic), Whisper or ElevenLabs for word times, and how Claude Code runs. It shows what's installed and connected, and its **Agent instructions** section edits what the agent is told, for every brand or for one.
 
@@ -94,7 +77,7 @@ The desk's **Settings** page connects paid services (an OpenRouter key for gener
 - **Blender:** found through `BLENDER` (the environment, then `.env.local`, then `.env`), then `PATH`, then the newest install in `C:\Program Files\Blender Foundation\` or `%LOCALAPPDATA%\Programs\`.
 - **Local video:** `bun run local:setup` installs ComfyUI with LTX-2.5 in `~/nykma-local` (Windows, NVIDIA).
 
-A fresh clone works without any of them. `gen/` is gitignored, so `py-demo` has no length until you run `mv.py build py-demo`, and needs `mv.py blender` for its plates. Every other ad works as it is.
+A fresh clone works without any of them.
 
 ## The flow
 
@@ -135,6 +118,7 @@ Send notes in chat, or change it yourself on the desk. The agent fixes and re-re
 
 | Command | What it does | Writes |
 |---|---|---|
+| `bun run setup [--extras]` | Installs and checks everything nykma needs, and says how to fix what's missing. `--extras` adds the Python tools in `.venv` | `node_modules/`, `.venv/` |
 | `bun run dev` | Opens the desk at `/`: ask for an ad, watch every ratio, edit it, answer the agent | |
 | `bun run animatic <slug> [--ratio 9x16]` | Slideshow of the pitch: free, takes seconds | `queue/<date>-<brand>-<slug>/animatic.mp4` |
 | `bun run stills <id> --frames 0,90 [--ratio all]` | PNGs of frames | `out/<slug>/stills/` |
@@ -144,8 +128,10 @@ Send notes in chat, or change it yourself on the desk. The agent fixes and re-re
 | `bun run validate <id> [--brand <brand>]` | Free checks on renders, sound, layout, brand, truth, copy and handwriting. Exits 1 on failure. `--brand` names the kit when the queue folder doesn't | `queue/<date>-<brand>-<slug>/validate.md`, or `out/<slug>/` with no queue folder |
 | `bun run hand <slug> [--force]`, `bun run hand:check <slug>` | Trace handwriting (cached, `--force` redoes it), and check its stroke order | `src/ads/<slug>/hand.gen.json`, `out/<slug>/hand-check.*` |
 | `bun run brand-check <brand>` | Re-hash the brand's sources and list what changed | `brands/<brand>/sources.txt`, new hashes only |
-| `.venv/Scripts/python py/mv.py build <slug> [--estimate] [--test-line]` | ElevenLabs audio, mix and timeline. `--estimate` shows the credits, `--test-line` makes one voice line to hear first | `public/ads/<slug>/gen/` |
-| `.venv/Scripts/python py/mv.py blender <slug> --scene <file>` | Blender stills (`--preview --frames 1,300`), plates (`--layer`) or a 3D cut (`--video`). `--ratio 1x1` or `9x16` renders that shape | `out/<slug>/blender/`, `public/ads/<slug>/gen/blender/` |
+| `.venv/bin/python py/mv.py build <slug> [--estimate] [--test-line]` | ElevenLabs audio, mix and timeline. `--estimate` shows the credits, `--test-line` makes one voice line to hear first | `public/ads/<slug>/gen/` |
+| `.venv/bin/python py/mv.py blender <slug> --scene <file>` | Blender stills (`--preview --frames 1,300`), plates (`--layer`) or a 3D cut (`--video`). `--ratio 1x1` or `9x16` renders that shape | `out/<slug>/blender/`, `public/ads/<slug>/gen/blender/` |
+
+On Windows, the Python is `.venv/Scripts/python`.
 
 A failure in Render, Layout or Brand that's the idea rather than a mistake gets a `Deliberate: layout 120-300 <why>` line in the queue README, and `validate` then shows it as a warning with that reason.
 
@@ -159,7 +145,7 @@ The animatic speaks through Windows `System.Speech` or macOS `say`. With no Hebr
 | `src/engine/` | Frame-accurate React engine and capture API |
 | `src/parts/` | The parts bin: reuse, copy, change or ignore |
 | `src/desk/` | The desk: dashboard, viewer, timeline, inspector, layers, chat |
-| `src/ads/<slug>/` | One folder per ad. The examples are in `src/registry.ts`; your own go in `src/ads/local.ts` |
+| `src/ads/<slug>/` | One folder per ad. Yours register in `src/ads/local.ts`, which stays on your machine |
 | `brands/<brand>/` | Saved brand kit. `brands/_template/` shows the format. Fonts must be licensed for video, and `brand.md` records each licence |
 | `public/` | What the page can read: shared fonts and sfx, and `public/ads/<slug>/` for each ad, including the brand files it uses, copied from the kit. Builds don't copy it, so plates under `gen/` don't slow them |
 | `queue/<date>-<brand>-<slug>/` | Pitches and hand-offs. `queue/_template/` shows the format |
