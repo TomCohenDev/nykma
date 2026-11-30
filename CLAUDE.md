@@ -20,9 +20,10 @@ bun run render <id> [--ratio all] [--pages 4] [--thumbnail]   # MP4s, plus <id>-
 bun run review <slug> [--frames 240,412 | --frames +240,412] [--dry-run]   # reviewer on stills -> queue/<date>-<brand>-<slug>/review.md (spends tokens)
 bun run validate <id> [--brand <brand>]        # free checks -> queue/<date>-<brand>-<slug>/validate.md
 bun run validate <id> --layout                 # layout and Hebrew only, from the code, no render -> out/<slug>/layout.md
+bun run cuts <id> [--ratio all]                # every cut of the render: frames either side, the sound wave, what the sound does -> out/<slug>/<id>-cuts* (free)
 bun run stamp [<brand>] / bun run stamp --report   # which instructions make an ad, for its README; ads by instructions with their results
 bun run hand <slug> [--force] / bun run hand:check <slug>
-bun run footage <slug> [<clip> ...]            # real footage -> frames, sound and sheet.jpg in gen/footage/
+bun run footage <slug> [<clip> ...]            # real footage -> frames, sound, sheet.jpg and its shots in gen/footage/, a shot log in log/
 bun run footage <slug> <url> --own             # the brand's own video, through yt-dlp
 bun run take <slug> <take> [--mic <file>] [--screen <file>]   # a talking-head take, cut: last good try of each line, pauses, voice, screen, face -> cut.md (free, local)
 bun run take <slug> [--verify]                 # cut again from src/ads/<slug>/cut.json; --verify hears the cut again for clipped words

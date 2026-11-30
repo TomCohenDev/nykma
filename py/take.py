@@ -200,6 +200,53 @@ def clean_voice(src: Path, out: Path, floor: float, speech: float, mode: str) ->
     return did
 
 
+TONE_MIN = 0.4  # seconds of clean room tone needed to lay under the cuts
+TONE_MAX = 3.0
+TONE_EDGE = 0.15  # kept clear of the words either side of a gap, for breaths and tails
+
+
+def room_tone(e: np.ndarray, words: list[dict], floor: float, voice: Path, out: Path, seconds: float) -> dict | None:
+    """The room's own sound, from the longest quiet gap between words in the cleaned voice, written to `out`. It's laid
+    under every cut so a jump cut never drops to digital silence for the frames its fades take (editors keep a little
+    room tone at a cut for the same reason). None when the take has no quiet gap that long, or its pauses are already
+    digital silence (an export that gated them), where there's nothing to match."""
+    if floor < -85:
+        return None
+    ws = sorted(words, key=lambda w: w["start"])
+    gaps = [(0.0, ws[0]["start"])] + [(a["end"], b["start"]) for a, b in zip(ws, ws[1:])] + [(ws[-1]["end"], seconds)]
+    best = None  # (-length, loudest 10 ms in it, start, end): the longest clean stretch, then the quietest
+    for a, b in gaps:
+        i0, i1 = int((a + TONE_EDGE) * 100), int((b - TONE_EDGE) * 100)
+        if (i1 - i0) / 100 < TONE_MIN:
+            continue
+        # A click, a breath or the chair splits the gap: the stretches between spikes, 50 ms clear of each.
+        spike = e[i0:i1] > floor + 12
+        for k in np.flatnonzero(spike):
+            spike[max(0, k - 5): k + 6] = True
+        k = 0
+        while k < len(spike):
+            if spike[k]:
+                k += 1
+                continue
+            j = k
+            while j < len(spike) and not spike[j]:
+                j += 1
+            n = min(j - k, int(TONE_MAX * 100))
+            seg = e[i0 + k: i0 + k + n]
+            # A stretch louder than the room by more than a few dB through much of it isn't the room.
+            if n / 100 >= TONE_MIN and float(np.percentile(seg, 90)) <= floor + 5:
+                key = (-n, round(float(seg.max()), 1), (i0 + k) / 100, (i0 + k + n) / 100)
+                if best is None or key < best:
+                    best = key
+            k = j
+    if not best:
+        return None
+    a, b = best[2], best[3]
+    ffmpeg("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(voice), "-af", "afade=t=in:d=0.01,areverse,afade=t=in:d=0.01,areverse",
+           "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(out))
+    return {"src": public(out), "seconds": round(b - a, 3), "from": round(a, 2)}
+
+
 # ── 2. what was said ─────────────────────────────────────────────────────────────
 
 def hear(audio: np.ndarray, lang: str | None, prompt: str | None) -> list[dict]:
@@ -446,6 +493,37 @@ def restarts(toks: list[str], line: list[str]) -> set[int]:
     return drop
 
 
+def said(w: dict) -> bool:
+    """A word with some length in the take. Whisper sometimes adds words of none, at the end of a take, that nobody said."""
+    return w["end"] > w["start"]
+
+
+def meet(parts: list[dict], e: np.ndarray, fps: int) -> int:
+    """Parts that play one after the other but overlap in the take would play the overlap twice: a line said straight
+    into the next, whose padding each runs into the other, or a pause just over `pause` inside one. They meet instead
+    at the quietest 10 ms between the one's last word and the other's first, on a frame, so the take plays straight on
+    through the cut. Returns how many met.
+
+    The voice fades out and in over 2 frames either side of every cut, so the meeting point is the middle of the
+    quietest 4 frames, looked for up to HEAD_MAX past where Whisper starts the next word (it starts them late: in the
+    first test take "מדביקים" was heard 0.1 s after Whisper put it)."""
+    met = 0
+    width = max(1, round(4 / fps * 100))
+    power = np.convolve(10 ** (e / 10), np.ones(width) / width, mode="same")  # the 4 frames' mean around each 10 ms
+    for p, q in zip(parts, parts[1:]):
+        if not (p["in"] < q["in"] < p["out"]):
+            continue
+        a, b = p["words"][-1]["end"], q["words"][0]["start"]
+        lo, hi = int(a * 100), min(int(min(b + HEAD_MAX, q["words"][0]["end"]) * 100), len(e))
+        m = (lo + int(np.argmin(power[lo:hi])) + 0.5) / 100 if hi > lo else (a + b) / 2
+        m = round(m * fps) / fps
+        # Both on it, so nothing between them plays twice or is skipped. Everything between the two words is the space
+        # between them, which either part may play.
+        p["out"], q["in"] = max(p["in"] + 1 / fps, m), min(q["out"] - 1 / fps, m)
+        met += 1
+    return met
+
+
 def parts_of(ws: list[dict], drop: set[int], all_words: list[dict], first: int, pause: float, e: np.ndarray, floor: float) -> list[dict]:
     """The stretches of the take a line plays: split at dropped words and at pauses over `pause`."""
     kept = [(k, w) for k, w in enumerate(ws) if k not in drop]
@@ -461,8 +539,12 @@ def parts_of(ws: list[dict], drop: set[int], all_words: list[dict], first: int, 
         k0, w0 = g[0]
         k1, w1 = g[-1]
         gi0, gi1 = first + k0, first + k1  # in all_words
-        lo = all_words[gi0 - 1]["end"] + GUARD if gi0 > 0 else 0.0
-        hi = all_words[gi1 + 1]["start"] - GUARD if gi1 + 1 < len(all_words) else w1["end"] + 1.0
+        # The words either side, less any Whisper gave no length: those are ones it made up (a "תודה רבה לכם" after the
+        # last word of a take), and keeping clear of them clipped the real word before.
+        before = next((all_words[x] for x in range(gi0 - 1, -1, -1) if said(all_words[x])), None)
+        after = next((all_words[x] for x in range(gi1 + 1, len(all_words)) if said(all_words[x])), None)
+        lo = before["end"] + GUARD if before else 0.0
+        hi = after["start"] - GUARD if after else w1["end"] + 1.0
         a = max(lo, w0["start"] - PRE)
         # A soft onset Whisper started late: back up while it's still voiced.
         t = int(a * 100)
@@ -747,6 +829,10 @@ def main() -> None:
         else:
             chain = read_json(clip / "voice.json", {}).get("chain", [])
     voice_src = voice if mode != "off" else src
+    tone = room_tone(e, words, floor, voice_src, clip / "tone.wav", meta["seconds"])
+    if not tone:
+        notes.append("No quiet gap of 0.4 s or more between words (or the pauses are digital silence), so there's no room tone to lay under the cuts: "
+                     "each cut's 2-frame fades dip to silence. Record a few seconds of the room before you start talking.")
 
     # 3. Which try.
     lines = cut.get("lines")
@@ -765,10 +851,10 @@ def main() -> None:
         picks = choose(lines, words)
 
     # 4-5. Inside each try, and the cut points.
-    scenes, used = [], set()
+    plans = []
     for ln, c in zip(lines, picks):
         if c is None:
-            scenes.append({"id": ln["id"], "line": ln["line"], "missing": True})
+            plans.append((ln, c, [], set(), []))
             continue
         ws = words[c["i"]: c["j"] + 1]
         toks = [clean(w["text"]) for w in ws]
@@ -779,6 +865,15 @@ def main() -> None:
         if trim and parts:
             parts[0]["in"] += float(trim[0])
             parts[-1]["out"] += float(trim[1])
+        plans.append((ln, c, ws, drop, parts))
+    # Across the scenes too: the parts in the order they play.
+    meet([p for *_, parts in plans for p in parts], e, fps)
+
+    scenes, used = [], set()
+    for ln, c, ws, drop, parts in plans:
+        if c is None:
+            scenes.append({"id": ln["id"], "line": ln["line"], "missing": True})
+            continue
         used.update(range(c["i"], c["j"] + 1))
         # Frames: each part snapped to the ad's frames, so picture and sound cut on the same one.
         at = 0
@@ -886,6 +981,7 @@ def main() -> None:
         "fps": fps,
         "clip": {"name": meta["name"], "src": meta["src"], "fps": meta["fps"], "frames": meta["frames"], "width": meta["width"], "height": meta["height"]},
         "voice": public(voice_src),
+        "tone": tone,
         "face": face_all,
         "frames": total,
         "scenes": [s for s in scenes if not s.get("missing")],
@@ -921,6 +1017,8 @@ def main() -> None:
         md.append(f"- The screen recording ({screen_meta['name']}) " + (f"starts {screen['at']} s into the take, lined up by {screen['by']}." if screen.get("at") is not None else "isn't lined up: see Check."))
     md.append(f"- Room tone {floor:.0f} dBFS, speech peaks around {level:.0f} dBFS.")
     md.append(f"- Voice: {', '.join(chain) if chain else 'as recorded'} -> `{public(voice_src)}`.")
+    if tone:
+        md.append(f"- Room tone: {tone['seconds']:.1f} s of the room from {fmt(tone['from'])} s (`{tone['src']}`), laid under every cut by `voiceCues` so the fades never dip to silence.")
     if face_all:
         md.append(f"- Face (median): centre {face_all[0]:.2f}, {face_all[1]:.2f} of the frame, {face_all[3]:.2f} of its height tall.")
     # A word Whisper stretched past a second usually hides a pause or a retake inside it.

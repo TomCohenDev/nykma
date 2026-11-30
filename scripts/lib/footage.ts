@@ -41,6 +41,11 @@ export type ClipMeta = {
   sound?: string;
   /** A contact sheet to look at: a frame every `every` seconds, left to right, top to bottom, `columns` across. */
   sheet: { path: string; every: number; columns: number };
+  /**
+   * The shots, where the camera cuts (py/shots.py): sheets of each shot's first, middle and last frame, and the log to
+   * fill in from them, under public/ads/<slug>/log/ so unpacking again never wipes it. Missing if it couldn't run.
+   */
+  shots?: { count: number; sheets: string[]; log: string };
 };
 
 export const URL_RE = /^https?:\/\//i;
@@ -227,6 +232,18 @@ export async function unpack(slug: string, file: string, options: { fps?: number
     sheet: { path: fromRoot(sheet), every: Math.round((step / fps) * 100) / 100, columns: SHEET_COLUMNS },
   };
   writeFileSync(join(dir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
+
+  // The shots, from the frames and meta.json just written. A clip without them still works, so a failure only warns.
+  if (existsSync(PYTHON)) {
+    const log = join(ROOT, "public", "ads", slug, "log", `${name}.json`);
+    try {
+      const found = JSON.parse((await run(PYTHON, [join(ROOT, "py", "shots.py"), dir, "--log", log])).trim().split("\n").pop()!);
+      meta.shots = { count: found.shots, sheets: found.sheets.map((file: string) => fromRoot(join(dir, file))), log: fromRoot(log) };
+      writeFileSync(join(dir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
+    } catch (error) {
+      console.error(`${name}: couldn't find its shots (${(error as Error).message.split("\n")[0]})`);
+    }
+  }
   return meta;
 }
 

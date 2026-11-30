@@ -3,11 +3,11 @@
 // <id>-<n>.png per scene. An ad with a `thumbnail` also gets <id>-thumbnail.png and a .jpg under 2 MB (YouTube's limit);
 // --thumbnail renders only those.
 import { cpus } from "node:os";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { cueSpan, type Cue } from "../src/engine/cue.ts";
+import type { Cue } from "../src/engine/cue.ts";
 import type { Video } from "../src/engine/index.ts";
-import { captureFrame, cli, openSession, outDir, probeSeconds, publicFile, resolveVideos, run, type Session } from "./lib/index.ts";
+import { captureFrame, cli, mixCues, openSession, outDir, publicFile, resolveVideos, run, type Session } from "./lib/index.ts";
 
 const RATE = 48000;
 const TARGET = { I: -14, TP: -2.5 }; // AAC overshoots: a -1.5 mix came out of the encoder at -0.6, past validate's -1 on the MP4.
@@ -35,38 +35,6 @@ async function captureAll(session: Session, video: Video, dir: string) {
 /** An audio-first ad's list is just the pipeline's mix, already at -14 LUFS. */
 const isFinishedMix = (cues: Cue[]) =>
   cues.length === 1 && basename(cues[0].src) === "mix.wav" && !cues[0].at && !cues[0].trim && !cues[0].fade && (cues[0].volume ?? 1) === 1;
-
-/** One filter chain per cue, summed, and cut to the ad's length. */
-async function mixCues(video: Video, cues: Cue[], mixPath: string, dir: string) {
-  const files = [...new Set(cues.map((cue) => publicFile(cue.src)))];
-  const seconds = new Map(await Promise.all(files.map(async (file) => [file, await probeSeconds(file)] as const)));
-
-  const chains: string[] = [];
-  for (const cue of cues) {
-    const file = publicFile(cue.src);
-    const span = cueSpan(cue, video.fps, video.frames, seconds.get(file)!);
-    if (!span) continue;
-    const { start, offset, length, fadeIn, fadeOut, volume } = span;
-    const steps = [
-      `aresample=${RATE}`,
-      "aformat=sample_fmts=fltp:channel_layouts=stereo",
-      `atrim=start=${offset}:end=${offset + length}`,
-      "asetpts=PTS-STARTPTS",
-      fadeIn && `afade=t=in:d=${fadeIn}`,
-      fadeOut && `afade=t=out:st=${length - fadeOut}:d=${fadeOut}`,
-      `volume=${volume}`,
-      `adelay=${Math.round(start * 1000)}:all=1`,
-    ];
-    chains.push(`[${files.indexOf(file)}:a]${steps.filter(Boolean).join(",")}[c${chains.length}]`);
-  }
-  if (!chains.length) return false;
-
-  const graph = `${chains.join(";\n")};\n${chains.map((_, i) => `[c${i}]`).join("")}amix=inputs=${chains.length}:normalize=0:duration=longest[out]`;
-  const script = join(dir, "mix.filter");
-  writeFileSync(script, graph);
-  await run("ffmpeg", ["-y", "-v", "error", ...files.flatMap((file) => ["-i", file]), "-/filter_complex", script, "-map", "[out]", "-c:a", "pcm_f32le", mixPath]);
-  return true;
-}
 
 /** Two-pass loudnorm: measure, then a straight gain to -14 LUFS. Reports what came out. */
 async function normalise(video: Video, mixPath: string, finalPath: string) {

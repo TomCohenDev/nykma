@@ -7,7 +7,8 @@
 //                                                         back with bun run stock <slug>
 //
 // Unpacks to public/ads/<slug>/gen/footage/<name>/: 00001.jpg on, audio.wav if it has sound, sheet.jpg to look at, and
-// meta.json. HDR is tone-mapped. Prints the <Footage> line to use (spec.md §6.5).
+// meta.json, and the clip's shots (shots-<n>.jpg, shots.json) with a log to fill in at public/ads/<slug>/log/<name>.json.
+// HDR is tone-mapped. Prints the <Footage> line to use (spec.md §6.5).
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { basename, join } from "node:path";
@@ -86,6 +87,7 @@ for (const file of todo) {
     console.log(`  ${line(meta)}`);
     if (meta.sound) console.log(`  sound: { src: "${meta.sound}" } as a cue`);
     console.log(`  look: ${meta.sheet.path} (a frame every ${meta.sheet.every} s, ${meta.sheet.columns} across)`);
+    if (meta.shots) console.log(`  shots: ${meta.shots.count}, in ${meta.shots.sheets.join(", ")}; log what each shows in ${meta.shots.log}`);
   } catch (error) {
     failed = true;
     console.error(`${file}: ${(error as Error).message}`);

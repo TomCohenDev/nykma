@@ -14,7 +14,7 @@ import type { Page } from "playwright";
 import type { Ratio, TextItem, Video } from "../src/engine/index.ts";
 import { checkFx } from "../src/engine/fx.ts";
 import { isTransition } from "../src/engine/transitions.ts";
-import { captureFrame, cli, inspectFrame, openSession, outDir, resolveVideos, ROOT, run, seek, type Session } from "./lib/index.ts";
+import { captureFrame, cli, inspectFrame, mixCues, openSession, outDir, resolveVideos, ROOT, run, seek, type Session } from "./lib/index.ts";
 import { brandFor, HEBREW, locate, quarterFrames, queueFolder, readIf, sourceFolders, stripNiqqud, tables, type Brand } from "./lib/queue.ts";
 
 /** Margins kept clear in output pixels. 9x16 leaves room for the app's own UI: top bar, caption block, action rail. */
@@ -41,6 +41,13 @@ const LIMITS = {
   endLevel: -35, // dB, the last 150 ms. Above this the sound was cut off rather than faded.
   palette: 32, // RGB distance that still counts as the same colour.
   rerender: 256, // Pixels more than 48 levels apart. See differingPixels.
+  sectionLoud: 4, // LU a scene may play above the ad's middle before it jumps out (an end card's sting, a whoosh)
+  sectionQuiet: 8, // ... and below it before it sounds dropped
+  musicUnder: 10, // dB the music should sit under a talking head's voice at least; editors use 12-15
+  reelsBottom: 672, // px of 1920: the bottom 35% Meta's ads guide keeps clear in Reels ads (cited by third parties)
+  zoomsPer10s: 6, // a talking head's zoom changes in 10 s before it reads as nervous
+  sameShot: 5, // seconds of a talking head with no cut, zoom or new element in the picture
+  changeLevel: 8, // mean grey-level difference between two frames that counts as a visible change (a cut, a zoom cut)
 };
 
 const AREAS = ["Render", "Sound", "Layout", "Brand", "Truth", "Copy", "Handwriting"] as const;
@@ -94,6 +101,9 @@ const runs = (flags: boolean[]) => {
   return spans;
 };
 
+/** Per video, the frames where the picture changed at once (checkPicture), for the density checks. */
+const changes = new Map<string, number[]>();
+
 /** Reads the finished MP4 as tiny grey frames, so this judges what was encoded rather than what the page meant. */
 async function checkPicture(video: Video, file: string, dir: string) {
   const width = 160;
@@ -124,6 +134,16 @@ async function checkPicture(video: Video, file: string, dir: string) {
     for (let p = 0; p < size && moved < 2; p++) if (Math.abs(a[p] - b[p]) > 6) moved++;
     return moved < 2;
   });
+
+  // Frames where the picture visibly changes at once: a cut, a zoom cut, a new element. Captions are too small to count.
+  const changed: number[] = [];
+  for (let i = 1; i < count; i++) {
+    const [a, b] = [frame(i - 1), frame(i)];
+    let sum = 0;
+    for (let p = 0; p < size; p++) sum += Math.abs(a[p] - b[p]);
+    if (sum / size >= LIMITS.changeLevel) changed.push(i);
+  }
+  changes.set(video.id, changed);
 
   const where = label(video);
   for (const [first, last] of runs(blank)) {
@@ -184,13 +204,70 @@ async function checkSound(video: Video, file: string, sound?: Stream) {
   return true;
 }
 
+/** Momentary loudness (400 ms windows), every 100 ms, from ebur128's frame log. */
+async function momentary(file: string): Promise<number[]> {
+  const out = await run("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-filter_complex", "ebur128=framelog=info", "-f", "null", "-"]);
+  return [...out.matchAll(/\bt:\s*[\d.]+\s+TARGET:.*?M:\s*(-?[\d.]+|-?inf)/g)].map(([, m]) => (m.includes("inf") ? -120 : Number(m)));
+}
+
+/** The loudness of a stretch of momentary readings, gated at -70 like LUFS. */
+const loudness = (values: number[]) => {
+  const on = values.filter((v) => v > -70);
+  return on.length ? 10 * Math.log10(on.reduce((sum, v) => sum + 10 ** (v / 10), 0) / on.length) : -Infinity;
+};
+const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+/**
+ * Each scene's loudness against the ad's middle: the whole ad sits at -14 LUFS, and one scene can still jump out (an end
+ * card's sting, a whoosh) or drop away inside that. Measured; whether it's meant is for the ear.
+ */
+async function checkSections(video: Video, file: string) {
+  const scenes = video.scenes.filter((s) => s.onStory && s.frames >= video.fps);
+  if (scenes.length < 3) return;
+  const m = await momentary(file);
+  const at = (frame: number) => Math.max(0, Math.round((frame / video.fps) * 10) - 1);
+  const levels = scenes.map((s) => ({ s, l: loudness(m.slice(at(s.from) + 4, at(s.from + s.frames))) })).filter(({ l }) => Number.isFinite(l));
+  if (levels.length < 3) return;
+  const middle = median(levels.map(({ l }) => l));
+  for (const { s, l } of levels) {
+    if (l > middle + LIMITS.sectionLoud) add("Sound", "warn", `scene "${s.id}" plays at ${l.toFixed(1)} LUFS, ${(l - middle).toFixed(1)} LU louder than the ad's middle (${middle.toFixed(1)}): it jumps out`, label(video), s.from, s.from + s.frames - 1);
+    else if (l < middle - LIMITS.sectionQuiet && l > -50) add("Sound", "warn", `scene "${s.id}" plays at ${l.toFixed(1)} LUFS, ${(middle - l).toFixed(1)} LU under the ad's middle (${middle.toFixed(1)}): it drops away`, label(video), s.from, s.from + s.frames - 1);
+  }
+}
+
+/**
+ * A talking head's voice: the take's voice, mic or room tone (spec.md §6.11), a voice-over's lines (vo/), or any file the
+ * ad plays in three or more trimmed parts, which is how a cut voice plays.
+ */
+function voiceSources(cues: Video["cues"]) {
+  const parts = new Map<string, number>();
+  for (const cue of cues) if (cue.trim) parts.set(cue.src, (parts.get(cue.src) ?? 0) + 1);
+  return new Set(cues.map((cue) => cue.src).filter((src) => /(^|\/)(voice|mic|tone)[^/]*\.wav$|\/vo\//.test(src) || (parts.get(src) ?? 0) >= 3));
+}
+
+/** How far the music and effects sit under a talking head's voice while it talks: editors keep them 12-15 dB under. */
+async function checkMusicUnder(video: Video, dir: string) {
+  const voices = voiceSources(video.cues);
+  const voice = video.cues.filter((cue) => voices.has(cue.src));
+  const rest = video.cues.filter((cue) => !voices.has(cue.src));
+  if (!voice.length || !rest.length) return;
+  const [a, b] = [join(dir, `${video.id}-voice.wav`), join(dir, `${video.id}-rest.wav`)];
+  if (!(await mixCues(video, voice, a, dir)) || !(await mixCues(video, rest, b, dir))) return;
+  const [mv, mr] = await Promise.all([momentary(a), momentary(b)]);
+  const top = Math.max(...mv);
+  const gaps = mv.flatMap((v, i) => (v > top - 15 && mr[i] !== undefined ? [v - mr[i]] : []));
+  if (gaps.length < 10) return;
+  const gap = median(gaps);
+  if (gap < LIMITS.musicUnder) add("Sound", "warn", `the music and effects sit ${gap.toFixed(1)} dB under the voice while it talks (the median); editors keep them 12-15 dB under, so words can get lost`, label(video));
+}
+
 // ---- The page: text on frames sampled every quarter second ----
 
 type Line = { x: number; y: number; width: number; height: number };
 type Item = TextItem & { lines: Line[]; block: number; contrast?: number };
 type Sample = { frame: number; items: Item[]; colours: string[]; written: string[]; cams: Cam[] };
 /** A talking head's camera (<TakeCam>, src/parts/take.tsx): its box, whether it's a circle, and the face's box in it. */
-type Cam = { id: string; box: Line; round: boolean; face: Line; guessed: boolean; forced: boolean; opacity: number };
+type Cam = { id: string; box: Line; round: boolean; face: Line; guessed: boolean; forced: boolean; opacity: number; zoom: number };
 
 /** Where every <TakeCam> on the frame shows the face. */
 async function cameras(page: Page): Promise<Cam[]> {
@@ -217,7 +294,7 @@ async function cameras(page: Page): Promise<Cam[]> {
       for (let up: Element | null = el; up && up !== stage; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity);
       const radius = parseFloat(getComputedStyle(clip).borderTopLeftRadius) || 0;
       if (!face || box.width < 8 || box.height < 8) return [];
-      return [{ id: el.getAttribute("data-take-cam") ?? "", box, round: radius >= Math.min(box.width, box.height) * 0.4, face: rect(face), guessed: face.getAttribute("data-face") === "guessed", forced: face.hasAttribute("data-face-forced"), opacity }];
+      return [{ id: el.getAttribute("data-take-cam") ?? "", box, round: radius >= Math.min(box.width, box.height) * 0.4, face: rect(face), guessed: face.getAttribute("data-face") === "guessed", forced: face.hasAttribute("data-face-forced"), opacity, zoom: Number(el.getAttribute("data-zoom") ?? 1) }];
     });
   });
 }
@@ -493,6 +570,53 @@ function overlap(a: Line, b: Line) {
 const sameText = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
 
 /** Joins a problem across samples. Held for long enough, it fails; for a moment, it's part of a move and only warns. */
+/**
+ * In 9:16, text inside TikTok's safe area but in the bottom 35%, which Meta's ads guide keeps clear in Reels ads
+ * (cited by third parties; Meta's page has moved). One finding per video, when post.md posts to Instagram or Facebook.
+ */
+function checkReels({ video, samples }: Pass, post?: string) {
+  if (video.ratio !== "9x16" || !post || !/^##\s*(instagram|facebook|reels)/im.test(post)) return;
+  const top = video.height - (LIMITS.reelsBottom * video.height) / 1920;
+  const bottom = video.height - SAFE["9x16"].bottom;
+  const hits = samples.flatMap(({ frame, items }) => items.filter((i) => i.opacity >= 0.5 && i.lines.some((l) => l.y + l.height > top && l.y < bottom)).map((i) => ({ frame, text: i.text })));
+  if (!hits.length) return;
+  const texts = [...new Set(hits.map((h) => h.text))];
+  add("Layout", "warn", `${texts.length} text${texts.length > 1 ? "s" : ""} sit in the bottom 35% ("${short(texts[0], 24)}"${texts.length > 1 ? " and more" : ""}): clear on TikTok, but under the caption and buttons of an Instagram or Facebook Reels ad. Fine for an organic post; move it up for a paid Reels ad`, label(video), hits[0].frame, hits[hits.length - 1].frame);
+}
+
+/**
+ * A talking head's pacing, from what the picture does: zoom changes per 10 s (too many reads as nervous), and the
+ * longest stretch with no visible change while the person is on screen.
+ */
+function checkDensity({ video, samples }: Pass) {
+  const where = label(video);
+  const on = samples.map(({ frame, cams }) => ({ frame, cam: cams.find((c) => c.opacity >= 0.5) }));
+  const shown = on.filter((s) => s.cam);
+  if (shown.length < 8) return;
+  let events = 0;
+  let moving = false;
+  for (let i = 1; i < on.length; i++) {
+    const [a, b] = [on[i - 1].cam, on[i].cam];
+    const step = !!a && !!b && a.id === b.id && Math.abs(a.zoom - b.zoom) > 0.02;
+    if (step && !moving) events++;
+    moving = step;
+  }
+  const every = samples.length > 1 ? samples[1].frame - samples[0].frame : video.fps / 4;
+  const seconds = (shown.length * every) / video.fps;
+  const rate = (events * 10) / seconds;
+  if (rate > LIMITS.zoomsPer10s) add("Layout", "warn", `the talking head's zoom changes ${rate.toFixed(1)} times every 10 s: that many reads as nervous. Keep the cut zooms where the head jumps and punch in on the words that matter`, where);
+  const changed = changes.get(video.id);
+  if (!changed) return;
+  const visible = (frame: number) => on.some((s) => s.cam && Math.abs(s.frame - frame) <= every / 2);
+  const marks = [0, ...changed, video.frames - 1];
+  for (let i = 1; i < marks.length; i++) {
+    const [a, b] = [marks[i - 1], marks[i]];
+    if ((b - a) / video.fps < LIMITS.sameShot) continue;
+    const probes = Array.from({ length: 9 }, (_, k) => Math.round(a + ((b - a) * (k + 0.5)) / 9));
+    if (probes.filter(visible).length >= 7) add("Layout", "warn", `${((b - a) / video.fps).toFixed(1)} s of the talking head with no cut, zoom or new element: a jump cut, a punch-in on a word, or the screen taking over would keep it moving`, where, a, b);
+  }
+}
+
 function checkLayout({ video, samples }: Pass) {
   type Open = Problem & { first: number; last: number; at: number };
   const done: Open[] = [];
@@ -865,6 +989,10 @@ if (!layoutOnly) await Promise.all(
     await checkPicture(video, file, scratch);
     const hasSound = await checkSound(video, file, facts?.sound);
     if (!hasSound && !video.cues.length) skipped.push(`${video.id} has no sound, so the Sound checks didn't apply.`);
+    if (hasSound) {
+      await checkSections(video, file);
+      await checkMusicUnder(video, scratch);
+    }
   }),
 );
 rmSync(scratch, { recursive: true, force: true });
@@ -878,8 +1006,11 @@ try {
   await session.close();
 }
 
+const postText = folder ? readIf(join(folder, "post.md")) : undefined;
 for (const pass of passes) {
   checkLayout(pass);
+  checkReels(pass, postText);
+  checkDensity(pass);
   if (brand && !layoutOnly) checkBrand(pass, brand);
   checkHebrew(pass, brand);
 }

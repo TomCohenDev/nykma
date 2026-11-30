@@ -34,8 +34,10 @@
  *           contactSheet(session, tiles, path, { columns? }) tiles are { label, png }
  * Commands  run(command, args): Promise<string>              rejects on failure, resolves to stderr + stdout
  *           probeSeconds(file): Promise<number>
+ *           mixCues(video, cues, wavPath, scratchDir)        the cues summed to a WAV (what render mixes), false if none play
  *           cli(options?): { target, ratio, frames, values } extra flags are node:util parseArgs options
  */
 export * from "./videos.ts";
 export * from "./session.ts";
 export * from "./media.ts";
+export * from "./mix.ts";

@@ -78,6 +78,33 @@ class Inside(unittest.TestCase):
         self.assertEqual(len(parts), 2)
         self.assertLessEqual(parts[0]["out"], words[2]["start"] - take.GUARD)
 
+    def test_made_up_words_dont_clip_the_last_one(self):
+        # Whisper's "thank you" with no length after the take's last word: the part runs past it, as if it weren't there.
+        _, words = said((0.0, "find you"))
+        words += [{"text": t, "start": 0.57, "end": 0.57, "p": 0.4, "u": 0} for t in ("thank", "you.")]
+        e = np.full(400, -80.0)
+        parts = take.parts_of(words[:2], set(), words, 0, 0.5, e, -70)
+        self.assertGreaterEqual(parts[0]["out"], words[1]["end"] + take.POST)  # before: 0.54, inside "you" (to 0.55)
+
+    def test_lines_said_back_to_back_meet_on_one_frame(self):
+        # "one two" then "three four" 0.15 s later, as two lines: each part's padding runs into the other's.
+        _, words = said((0.0, "one two"))
+        _, nxt = said((0.70, "three four"))
+        words += [{**w, "u": 1} for w in nxt]
+        e = np.full(400, -30.0)
+        e[56:72] = -60.0  # the quiet between them, and its quietest 4 frames from 0.58 s
+        a = take.parts_of(words[:2], set(), words, 0, 0.5, e, -70)
+        b = take.parts_of(words[2:], set(), words, 2, 0.5, e, -70)
+        self.assertGreater(a[0]["out"], b[0]["in"])  # what the cutter did before: 0.1 s heard twice
+        self.assertEqual(take.meet(a + b, e, 30), 1)
+        self.assertEqual(a[0]["out"], b[0]["in"])
+        self.assertAlmostEqual(a[0]["out"] * 30, round(a[0]["out"] * 30))  # on a frame
+        self.assertTrue(0.55 <= a[0]["out"] <= 0.72)
+        # Parts that don't overlap are left alone.
+        c = [{"in": 0.0, "out": 1.0, "words": words[:1]}, {"in": 2.0, "out": 3.0, "words": words[2:3]}]
+        self.assertEqual(take.meet(c, e, 30), 0)
+        self.assertEqual((c[0]["out"], c[1]["in"]), (1.0, 2.0))
+
 
 class Free(unittest.TestCase):
     def test_earlier_tries_and_count_in_go(self):
@@ -108,6 +135,36 @@ class Screen(unittest.TestCase):
             with wave.open(str(d / "audio.wav"), "wb") as w:
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(take.SR), w.writeframes(pcm.tobytes())
             self.assertAlmostEqual(take.sync_screen(cam, d)["at"], start, delta=0.02)
+
+
+class RoomTone(unittest.TestCase):
+    """The room tone laid under the cuts: the longest clean gap between words, never one with a click in it."""
+
+    def pick(self, e, words, floor=-60.0):
+        cut = []
+        ffmpeg, public = take.ffmpeg, take.public
+        take.ffmpeg = lambda *args: cut.append(args) or ""
+        take.public = lambda p: str(p)
+        try:
+            return take.room_tone(e, words, floor, Path("voice.wav"), Path("tone.wav"), len(e) / 100), cut
+        finally:
+            take.ffmpeg, take.public = ffmpeg, public
+
+    def test_longest_clean_gap(self):
+        e = np.full(2000, -60.0)  # 20 s of room at -60 dB, 10 ms a value
+        words = [{"start": 0.0, "end": 2.0}, {"start": 3.0, "end": 6.0}, {"start": 9.0, "end": 20.0}]  # gaps 2-3 s and 6-9 s
+        e[750] = -20.0  # a click in the long gap, at 7.5 s
+        tone, cut = self.pick(e, words)
+        # The long gap has the click in every 3 s window, so the clean stretches are 6.15-7.49 or 7.51-8.85 (1.3 s), longer than 2.15-2.85.
+        self.assertIsNotNone(tone)
+        self.assertGreater(tone["seconds"], 1.0)
+        self.assertTrue(tone["from"] + tone["seconds"] <= 7.5 or tone["from"] >= 7.5)
+        self.assertEqual(len(cut), 1)
+
+    def test_none_without_a_gap_or_with_gated_pauses(self):
+        e = np.full(1000, -60.0)
+        self.assertIsNone(self.pick(e, [{"start": 0.0, "end": 5.0}, {"start": 5.3, "end": 10.0}])[0])  # no gap of 0.4 s once edges are kept clear
+        self.assertIsNone(self.pick(np.full(1000, -120.0), [{"start": 0.0, "end": 2.0}, {"start": 5.0, "end": 10.0}], floor=-120.0)[0])
 
 
 class Spelling(unittest.TestCase):

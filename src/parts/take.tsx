@@ -26,6 +26,8 @@ export type TakeFile = {
   fps: number;
   clip: { name: string; src: string; fps: number; frames: number; width: number; height: number };
   voice: string;
+  /** A stretch of the room's own sound from a quiet gap in the take, laid under the cuts (`voiceCues`). Null when it had none. */
+  tone?: { src: string; seconds: number; from: number } | null;
   face: Face | null;
   frames: number;
   scenes: TakeScene[];
@@ -76,15 +78,36 @@ export function takeTime(take: TakeFile, scene: TakeScene, f: number) {
  * The scene's voice: one cue per part, trimmed from the cleaned voice, with a 2-frame fade at each edge (`fade`, in
  * frames). The cut points sit in the quiet before and after the words, so the fade runs over room tone, not speech; 2 to
  * 3 frames is what the user's approved tutorials used.
+ *
+ * Under each cut, and at the scene's two ends, a few frames of the room's own sound (`take.tone`, from a quiet gap in the
+ * take) fade in and out across the voice's fades, so a jump cut never drops to digital silence. `tone: false` leaves it
+ * out; a take cut before the room tone existed has none.
  */
-export function voiceCues(take: TakeFile, scene: TakeScene, { volume = 1, fade = 2, src = take.voice }: { volume?: number; fade?: number; src?: string } = {}): Cue[] {
-  return scene.parts.map((p) => ({
+export function voiceCues(take: TakeFile, scene: TakeScene, { volume = 1, fade = 2, src = take.voice, tone = true }: { volume?: number; fade?: number; src?: string; tone?: boolean } = {}): Cue[] {
+  const voice: Cue[] = scene.parts.map((p) => ({
     src,
     at: p.at,
     trim: [Math.round(p.in * take.fps), Math.round(p.in * take.fps) + p.frames] as [number, number],
     volume,
     fade: [fade, fade] as [number, number],
   }));
+  return tone ? [...voice, ...toneCues(take, scene, { volume, fade })] : voice;
+}
+
+/** The room tone under a scene's cuts: `voiceCues` adds it. Each spans the voice's fades either side of the cut, plus a frame. */
+export function toneCues(take: TakeFile, scene: TakeScene, { volume = 1, fade = 2 }: { volume?: number; fade?: number } = {}): Cue[] {
+  const room = take.tone;
+  if (!room || !scene.frames) return [];
+  const w = fade + 1;
+  const have = Math.floor(room.seconds * take.fps);
+  if (have < 2 * w + 1) return [];
+  const cuts = [0, ...scene.parts.slice(1).map((p) => p.at), scene.frames];
+  return cuts.map((cut, k) => {
+    const a = Math.max(0, cut - w);
+    const b = Math.min(scene.frames, cut + w);
+    const from = (k * 2 * w) % (have - (b - a)); // a different stretch of the room at each cut
+    return { src: room.src, at: a, trim: [from, from + b - a] as [number, number], volume, fade: [cut > a ? cut - a : 0, b > cut ? b - cut : 0] as [number, number] };
+  });
 }
 
 /** The frame of the scene where the n-th word containing `needle` is said: time a graphic to the word. */
@@ -112,6 +135,49 @@ export function cutZoom(scene: TakeScene, f: number, { amount = 0.1, visible = 0
 /** A quick punch-in on a beat that settles back: 1 -> 1 + amount -> 1. For a word that lands. */
 export const punch = (f: number, beats: readonly number[], amount = 0.06) =>
   1 + beats.reduce((m, at) => Math.max(m, f >= at ? amount * Math.exp(-(f - at) / 7) * Math.min(1, (f - at + 1) / 2) : 0), 0);
+
+/**
+ * Where the scene's highlighted words (`hl` in cut.json: the claim, the number, the name of each line) are said, each
+ * with the frame its emphasis holds until: the next cut, or `hold` frames, whichever is first.
+ */
+export function emphases(scene: TakeScene, { hold = 60 }: { hold?: number } = {}): [at: number, until: number][] {
+  const cuts = [...scene.parts.slice(1).map((p) => p.at), scene.frames];
+  return scene.words.filter((w) => w.hl).map((w) => [w.at, Math.min(cuts.find((c) => c > w.at) ?? scene.frames, w.at + hold)]);
+}
+
+/**
+ * The zoom of a talking head, cut on meaning as well as at the pauses: the framing alternates between 1 and 1 + `cut` at
+ * the jump cuts where the head moved (`cutZoom`), and cuts in to 1 + `emphasis` on each highlighted word, holding to the
+ * next cut or `hold` frames. A hard cut, like a second camera, not a slow push. Editors' punch-ins are about 110-120%.
+ */
+export function takeZoom(scene: TakeScene, f: number, { cut = 0.1, emphasis = 0.2, hold = 60, visible }: { cut?: number; emphasis?: number; hold?: number; visible?: number } = {}) {
+  if (emphases(scene, { hold }).some(([at, until]) => f >= at && f < until)) return 1 + emphasis;
+  return cutZoom(scene, f, { amount: cut, visible });
+}
+
+/** Words that point at the screen ("here", "look", "click", "כאן", "תלחצו"): where the screen should take the bigger box. */
+export const POINTING = ["here", "look", "click", "see", "watch", "כאן", "פה", "תסתכלו", "תראו", "רואים", "לוחצים", "תלחצו", "ללחוץ", "בוחרים", "תבחרו"];
+
+/** The frames of the scene where the speaker points at the screen: words from `words` (POINTING by default). */
+export function pointedAt(scene: TakeScene, words: readonly string[] = POINTING) {
+  const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return scene.words.filter((w) => words.some((p) => bare(w.t) === p || (/[֐-׿]/.test(p) && bare(w.t).replace(/^ו/, "") === p))).map((w) => w.at);
+}
+
+/**
+ * A stretch of the scene on word boundaries, for a cutaway (B-roll, a screen, a graphic) while the voice goes on: from
+ * where `from` is said to where `to` ends (or `from`'s own word), at least `min` and at most `max` frames (1 s and 12 s at
+ * 30 fps by default, Submagic's cap). The picture cuts on a word; the sound never cuts, so it reads as an L- or J-cut.
+ */
+export function wordSpan(scene: TakeScene, from: string, to?: string, { nth = 0, min = 30, max = 360 }: { nth?: number; min?: number; max?: number } = {}): [number, number] {
+  const start = scene.words.filter((w) => w.t.includes(from))[nth];
+  if (!start) throw new Error(`"${from}" isn't said in ${scene.id}`);
+  const end = to ? scene.words.find((w) => w.at >= start.at && w.t.includes(to)) : start;
+  if (!end) throw new Error(`"${to}" isn't said after "${from}" in ${scene.id}`);
+  const a = start.at;
+  const b = clamp(end.end, a + min, Math.min(a + max, scene.frames));
+  return [a, b];
+}
 
 /**
  * Seconds into the screen recording at the scene's frame f: what was on screen as this word was said, through every cut.
@@ -180,7 +246,7 @@ export function TakeCam({ take, scene, w, h, place = [0.5, 0.44], face: faceSize
   const fy = top + cy * ih;
   const fhPx = fh * ih;
   return (
-    <div data-take-cam={scene.id} style={{ position: "absolute", inset: 0, overflow: "hidden", ...style }}>
+    <div data-take-cam={scene.id} data-zoom={zoom.toFixed(3)} style={{ position: "absolute", inset: 0, overflow: "hidden", ...style }}>
       <Footage
         src={clip.src}
         fps={clip.fps}

@@ -39,7 +39,8 @@ export default defineConfig({
     entries: ["index.html", "capture.html", "desk.html", "board.html", "src/**/*.{ts,tsx}"],
     include: ["react", "react-dom", "react-dom/client", "react/jsx-dev-runtime", "roughjs", "roughjs/bin/core"],
   },
-  server: { watch: { ignored: ["**/queue/**", "**/out/**", "**/.venv/**", "**/public/ads/*/gen/**", "**/brands/**"] } },
+  // experiments/ holds tests with their own installs (tens of thousands of files) that no page imports.
+  server: { watch: { ignored: ["**/queue/**", "**/out/**", "**/.venv/**", "**/public/ads/*/gen/**", "**/brands/**", "**/experiments/**"] } },
   build: {
     copyPublicDir: false,
     chunkSizeWarningLimit: 10_000, // Served from this machine, so bundle size doesn't matter.

@@ -2,6 +2,7 @@
 export * from "./time";
 export * from "./morph";
 export * from "./camera";
+export * from "./focus";
 export * from "./ratio";
 export * from "./bidi";
 export * from "./Cursor";
