@@ -2,6 +2,12 @@
 
 Newest first. `spec.md` says how nykma works now. This file says what changed and why.
 
+## 2026-11-30
+
+### Changed: the public README has the icon and pictures again
+- **Why.** The user wanted the README on GitHub to look better. Since the public repo became the engine only, its copy had text and badges and nothing else: the showcase GIF and example stills in `docs/media/` stay private.
+- **What.** `docs/readme/` (exported) holds the app icon as an SVG whose red cursor blinks, and three slides from the Product Hunt gallery (`launch/producthunt/gallery/`: the cover, the pitch, the desk) as 1600 px JPGs, 375 KB in all. The README opens with the icon, two more badges (the three ratios, English and Hebrew), the cover linking to the site and a row of section links; the flow has a diagram with its two stops in red and the pitch slide, and the desk's features open with the desk slide. The private copy keeps its GIF and stills too.
+
 ## 2026-11-28
 
 ### Fixed: Claude Code installed through npm on Windows

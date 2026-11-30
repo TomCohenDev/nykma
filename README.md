@@ -1,5 +1,7 @@
 <div align="center">
 
+<a href="https://nobodyknowsmyapp.com"><img src="docs/readme/nykma.svg" alt="nykma's icon: a play button with a blinking red cursor" width="96"></a>
+
 # nykma_
 
 ### Ask for an ad. Get it built in code.
@@ -9,8 +11,16 @@
 [![Licence: PolyForm Noncommercial](https://img.shields.io/badge/licence-PolyForm%20Noncommercial-E8301F?style=flat-square)](LICENSE)
 [![Runs on Claude Code](https://img.shields.io/badge/runs%20on-Claude%20Code-141414?style=flat-square)](https://claude.com/claude-code)
 [![Ads in React](https://img.shields.io/badge/ads%20in-React%2C%20frame%20by%20frame-141414?style=flat-square)](#ads-in-code)
+[![Every ratio](https://img.shields.io/badge/ratios-16%3A9%20%C2%B7%201%3A1%20%C2%B7%209%3A16-141414?style=flat-square)](#ads-in-code)
+[![English and Hebrew](https://img.shields.io/badge/languages-English%20%2B%20Hebrew%2C%20RTL-141414?style=flat-square)](#the-flow)
 [![Local first](https://img.shields.io/badge/local-first-141414?style=flat-square)](#setup)
 [![Website](https://img.shields.io/badge/nobodyknowsmyapp.com-F4EFE6?style=flat-square)](https://nobodyknowsmyapp.com)
+
+<br>
+
+<a href="https://nobodyknowsmyapp.com"><img src="docs/readme/cover.jpg" alt="Nobody knows your app? Describe the video you want. A team of agents reads your app, pitches you an idea, then builds it in code and renders the MP4s, here in 16:9, 1:1 and 9:16." width="100%"></a>
+
+**[Website](https://nobodyknowsmyapp.com)** · **[Setup](#setup)** · **[The flow](#the-flow)** · **[The desk](#the-desk)** · **[Commands](#commands)** · **[Licence](#licence)**
 
 
 
@@ -38,7 +48,9 @@ Nothing is published unless you post it, and no money is spent without your go-a
 - **A parts bin.** Captions, cursors, typing, rough sketches, 3D (three.js), camera moves, handwriting traced from a font stroke by stroke, green-screen inserts on footage.
 - **Media when the idea needs it.** ElevenLabs voices and music, Whisper word timing, Blender plates, free stock (Pexels, Pixabay), your own footage, and generated stills and clips, locally with LTX or through a paid model, always within the budget you approve.
 
-**The desk: a video editor for code**
+<a id="the-desk"></a>**The desk: a video editor for code**
+
+<img src="docs/readme/desk.jpg" alt="The desk: scenes, the viewer in 9:16, the inspector with the selected heading's text, font, size, colour and history, and the timeline with video and sound" width="100%">
 - **Viewer.** The whole video in story order, in every ratio side by side, played by the engine with its sound.
 - **Inspector.** Click anything to edit its text, size, colour, position or effects. Every change is written back into the ad's code, and the history can undo any of it.
 - **Layers.** Every element on the frame, with a thumbnail, including what's hidden behind a veil or too small to click.
@@ -86,6 +98,20 @@ Write a brief in the desk's box, or in Claude Code, inside this folder:
 ```
 > use the ad-agent to make an ad about X for <brand>
 ```
+
+```mermaid
+flowchart LR
+  brief([Your brief]) --> brand[Brand kit<br/>first time only]
+  brand --> pitch{{Pitch<br/>you say go}}
+  pitch --> build[Build<br/>in React]
+  build --> look{{First look<br/>you give notes}}
+  look --> checks[Checks<br/>if you ask]
+  checks --> handoff([MP4s and<br/>post copy])
+  style pitch stroke:#E8301F,stroke-width:3px
+  style look stroke:#E8301F,stroke-width:3px
+```
+
+<p align="center"><img src="docs/readme/pitch.jpg" alt="The pitch: three explorers go down three routes, and you get the idea in two lines, a storyboard and a free animatic. Nothing is built until you say go." width="100%"></p>
 
 1. **Brand.** The first time, point the agent at what you have: a repo, a URL, screenshots, a logo. It saves `brands/<brand>/` once and reuses it.
 2. **Pitch.** You get the idea in two lines, a rough storyboard and a free slideshow animatic at `queue/<date>-<brand>-<slug>/`. The agent stops there. Say "go", give notes, or say "another idea". Skip this with "no pitch, just build it".
