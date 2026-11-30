@@ -51,6 +51,7 @@ Nothing is published unless you post it, and no money is spent without your go-a
 <a id="the-desk"></a>**The desk: a video editor for code**
 
 <img src="docs/readme/desk.jpg" alt="The desk: scenes, the viewer in 9:16, the inspector with the selected heading's text, font, size, colour and history, and the timeline with video and sound" width="100%">
+
 - **Viewer.** The whole video in story order, in every ratio side by side, played by the engine with its sound.
 - **Inspector.** Click anything to edit its text, size, colour, position or effects. Every change is written back into the ad's code, and the history can undo any of it.
 - **Layers.** Every element on the frame, with a thumbnail, including what's hidden behind a veil or too small to click.
